@@ -187,6 +187,20 @@ recipes):
 Players still earn money the skyblock way: cobblestone generators, farms, mob farms,
 trees and so on.
 
+## Stackable Mobs & Spawners (separate pack)
+
+`packs/StackableMobs_BP` is a small standalone behaviour pack: no economy, no resource pack.
+`./tools/build.sh` also builds it as `dist/StackableMobs_v<version>.mcpack`.
+
+- **Get spawners** (operators, cheats on): `/scriptevent stk:menu`, or `/scriptevent stk:give zombie 16`.
+- **Stack spawners:** tap a placed one with the same spawner (sneak to add all you're holding), up to 64.
+- **Pick up:** mine it to take one off, or sneak and mine to take them all. Owner or `admin` tag only.
+- **Spawner mobs** merge into one mob with a counter and stand still. A kill takes one off.
+- **Wild mobs** merge too, but still walk around. Farm animals keep two stacks so they can breed.
+- A fall kills a whole wild stack and drops loot for each mob. `/kill` removes a stack.
+- Gear a wild mob picked up is lost if it merges into another mob.
+- Numbers and on/off switches are in `scripts/config.js`.
+
 ## Install
 
 1. Run `./tools/build.sh`. It creates `dist/SkyblockEconomy_v<version>.mcaddon`

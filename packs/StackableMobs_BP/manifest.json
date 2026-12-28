@@ -1,0 +1,18 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "Stackable Mobs & Spawners",
+    "description": "Nearby mobs merge into one stack, and spawners stack in a single block",
+    "uuid": "2da8109d-09b3-4c93-aa47-f1715040e4c3",
+    "version": [1, 0, 0],
+    "min_engine_version": [1, 21, 90]
+  },
+  "modules": [
+    { "type": "data", "uuid": "dfe62086-64a0-409b-8b3a-144cee8f5348", "version": [1, 0, 0] },
+    { "type": "script", "language": "javascript", "uuid": "fbd2955f-6b62-4d77-a5dc-00f28f66cb72", "entry": "scripts/main.js", "version": [1, 0, 0] }
+  ],
+  "dependencies": [
+    { "module_name": "@minecraft/server", "version": "2.0.0" },
+    { "module_name": "@minecraft/server-ui", "version": "2.0.0" }
+  ]
+}

@@ -12,3 +12,8 @@ rm -rf dist && mkdir -p dist/tmp
 (cd dist/tmp && zip -q "../${OUT}" *.mcpack)
 rm -rf dist/tmp
 echo "Built dist/${OUT}"
+
+# Standalone Stackable Mobs & Spawners pack (doesn't need the economy packs)
+STK_VERSION=$(python3 -c "import json;print('.'.join(map(str,json.load(open('packs/StackableMobs_BP/manifest.json'))['header']['version'])))")
+(cd packs/StackableMobs_BP && zip -qr "../../dist/StackableMobs_v${STK_VERSION}.mcpack" .)
+echo "Built dist/StackableMobs_v${STK_VERSION}.mcpack"
