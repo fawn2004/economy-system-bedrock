@@ -4,7 +4,7 @@ import { spawnFromSpawner } from "./mobs.js";
 import { dist2, mobName, safely } from "./util.js";
 
 // Each placed spawner is saved as the world dynamic property
-//   stk:sp:<dimension>:<x>,<y>,<z> = { mob, stack, owner, ownerName }
+//   stk:sp:<dimension>:<x>,<y>,<z> = { mob, stack }
 // The block is a display-only spawner loaded from a structure: the mob spins
 // inside, but this script does the spawning.
 const BLOCK = "minecraft:mob_spawner";
@@ -23,12 +23,11 @@ const FACES = {
 
 const keyOf = (dimId, l) => `${PREFIX}${dimId}:${l.x},${l.y},${l.z}`;
 const isCreative = (p) => String(p.getGameMode()).toLowerCase() === "creative";
-const canManage = (p, d) => d.owner === p.id || p.hasTag(C.adminTag);
 const inventory = (p) => p.getComponent("minecraft:inventory")?.container;
 
 function save(key, d) {
   spawners.set(key, d);
-  world.setDynamicProperty(key, JSON.stringify({ mob: d.mob, stack: d.stack, owner: d.owner, ownerName: d.ownerName }));
+  world.setDynamicProperty(key, JSON.stringify({ mob: d.mob, stack: d.stack }));
 }
 
 function forget(key) {
@@ -98,16 +97,13 @@ function place(player, block, face, mob) {
     dim.getBlock(loc)?.setType("minecraft:air");
     return;
   }
-  save(keyOf(dim.id, loc), {
-    mob, stack: 1, owner: player.id, ownerName: player.name, dim: dim.id, x: loc.x, y: loc.y, z: loc.z, timer: 0,
-  });
+  save(keyOf(dim.id, loc), { mob, stack: 1, dim: dim.id, x: loc.x, y: loc.y, z: loc.z, timer: 0 });
   player.playSound("dig.stone");
 }
 
 function addToStack(player, key, mob) {
   const d = spawners.get(key);
   if (!d) return;
-  if (!canManage(player, d)) return player.sendMessage(`§cThis spawner belongs to ${d.ownerName}.`);
   const room = C.maxSpawnerStack - d.stack;
   if (room <= 0) return player.sendMessage(`§cThis spawner is full (x${C.maxSpawnerStack}).`);
   const n = takeHeld(player, mob, player.isSneaking ? room : 1);
@@ -118,25 +114,21 @@ function addToStack(player, key, mob) {
   showInfo(player, d);
 }
 
-function takeFromStack(player, key) {
+/** Removes the block and drops every spawner it was holding. */
+function breakSpawner(dim, key) {
   const d = spawners.get(key);
-  if (!d) return;
-  if (!canManage(player, d)) return player.sendMessage(`§cThis spawner belongs to ${d.ownerName}.`);
-  const n = player.isSneaking ? d.stack : 1;
-  if (n >= d.stack) {
-    player.dimension.getBlock(d)?.setType("minecraft:air");
-    forget(key);
-  } else {
-    d.stack -= n;
-    save(key, d);
-    showInfo(player, d);
+  const block = d && dim.getBlock(d);
+  if (!block) return;
+  block.setType("minecraft:air");
+  forget(key);
+  for (let left = d.stack; left > 0; left -= 64) {
+    dim.spawnItem(makeItem(d.mob, Math.min(64, left)), { x: d.x + 0.5, y: d.y + 0.5, z: d.z + 0.5 });
   }
-  giveSpawners(player, d.mob, n);
 }
 
 function showInfo(player, d) {
   player.onScreenDisplay.setActionBar(
-    `§d${mobName(d.mob)} Spawner §fx${d.stack} §7| ${d.stack * C.mobsPerSpawn} every ${C.spawnSeconds}s | ${d.ownerName}`
+    `§d${mobName(d.mob)} Spawner §fx${d.stack} §7| ${d.stack * C.mobsPerSpawn} every ${C.spawnSeconds}s`
   );
 }
 
@@ -184,8 +176,8 @@ export function registerSpawners() {
     const key = keyOf(ev.block.dimension.id, ev.block.location);
     if (!spawners.has(key)) return;
     ev.cancel = true;
-    const player = ev.player;
-    system.run(() => takeFromStack(player, key));
+    const dim = ev.block.dimension;
+    system.run(() => breakSpawner(dim, key));
   });
 
   world.beforeEvents.explosion.subscribe((ev) => {

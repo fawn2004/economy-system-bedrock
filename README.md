@@ -194,10 +194,12 @@ trees and so on.
 
 - **Get spawners** (operators, cheats on): `/scriptevent stk:menu`, or `/scriptevent stk:give zombie 16`.
 - **Stack spawners:** tap a placed one with the same spawner (sneak to add all you're holding), up to 64.
-- **Pick up:** mine it to take one off, or sneak and mine to take them all. Owner or `admin` tag only.
-- **Spawner mobs** merge into one mob with a counter and stand still. A kill takes one off.
+- **Mine:** any player can mine a spawner, and it drops every spawner in the stack.
+- **Spawner mobs** merge into one mob with a counter and can't walk. A kill takes one off.
+  Water carries them, so they work in auto farms, and stacks that end up together merge.
+  Keep streams one block deep: a zombie held underwater turns into a single drowned.
 - **Wild mobs** merge too, but still walk around. Farm animals keep two stacks so they can breed.
-- A fall kills a whole wild stack and drops loot for each mob. `/kill` removes a stack.
+- A fall kills a whole stack and drops loot for each mob. `/kill` removes a stack.
 - Gear a wild mob picked up is lost if it merges into another mob.
 - Numbers and on/off switches are in `scripts/config.js`.
 

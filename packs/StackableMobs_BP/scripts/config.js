@@ -1,7 +1,5 @@
 // Change these numbers, rebuild the pack, and re-import it.
 export const CONFIG = {
-  adminTag: "admin", // /tag <player> add admin: may break anyone's spawner
-
   // Mob stacking
   stackWildMobs: true, // merge naturally spawned mobs, not only spawner mobs
   mergeRadius: 8, // blocks
@@ -14,7 +12,7 @@ export const CONFIG = {
   spawnSeconds: 10, // seconds between spawns
   mobsPerSpawn: 1, // per spawner in the stack
   activationRange: 16, // blocks from a player
-  freezeSpawnerMobs: true, // spawner mobs stand still and don't burn
+  freezeSpawnerMobs: true, // spawner mobs can't walk or burn, but water still moves them
 };
 
 // Mobs that have a spawner. The id must have a structures/stk/spawner_<id>.mcstructure.

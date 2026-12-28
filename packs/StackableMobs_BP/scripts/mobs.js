@@ -6,6 +6,7 @@ import { dist2, mobName, safely, typeOf } from "./util.js";
 //   stk:count   how many mobs it stands for
 //   stk:home    the spawner it came from (spawner mobs only)
 //   stk:anchor  where a frozen spawner mob stands
+//   stk:loose   set while water is carrying a spawner mob, until it lands
 //   stk:chain   set while a stack that died from a fall is dying one by one
 const SPAWNER_TAG = "stk_spawner_mob";
 const ANIMALS = new Set(WILD_ANIMALS.map(typeOf));
@@ -16,6 +17,8 @@ const isWildType = (id) => ANIMALS.has(id) || HOSTILES.has(id);
 // and the pieces a dead one splits into are removed.
 const SIZE_EVENT = { "minecraft:slime": "spawn_small", "minecraft:magma_cube": "spawn_medium" };
 const recentSplits = [];
+const FLYING = new Set(["minecraft:blaze", "minecraft:ghast"]);
+const WATER = new Set(["minecraft:water", "minecraft:flowing_water"]);
 
 const homeOf = (e) => e.getDynamicProperty("stk:home");
 const countOf = (e) => Number(e.getDynamicProperty("stk:count") ?? 1);
@@ -56,6 +59,8 @@ function freeze(e) {
   for (const [id, amplifier] of /** @type {[string, number][]} */ ([["slowness", 255], ["fire_resistance", 0]])) {
     if (!e.getEffect(id)) e.addEffect(id, 20000000, { amplifier, showParticles: false });
   }
+  // Slowness doesn't stop swimming. Currents still push the mob.
+  safely(() => e.getComponent("minecraft:underwater_movement")?.setCurrentValue(0));
 }
 
 function makeSpawnerMob(dim, type, anchor, home, count) {
@@ -65,7 +70,10 @@ function makeSpawnerMob(dim, type, anchor, home, count) {
   e.addTag(SPAWNER_TAG);
   setCount(e, count);
   freeze(e);
+  return e;
 }
+
+const isOpen = (b) => !!b && (b.isAir || WATER.has(b.typeId));
 
 function findSpot(dim, d) {
   for (let i = 0; i < 8; i++) {
@@ -74,7 +82,7 @@ function findSpot(dim, d) {
     for (const y of [d.y, d.y + 1, d.y - 1]) {
       const ok = safely(() => {
         const below = dim.getBlock({ x, y: y - 1, z });
-        return dim.getBlock({ x, y, z })?.isAir && dim.getBlock({ x, y: y + 1, z })?.isAir && below && !below.isAir;
+        return isOpen(dim.getBlock({ x, y, z })) && isOpen(dim.getBlock({ x, y: y + 1, z })) && below && !isOpen(below);
       });
       if (ok) return { x: x + 0.5, y, z: z + 0.5 };
     }
@@ -87,21 +95,44 @@ export function spawnFromSpawner(dim, home, d, amount) {
   const type = typeOf(d.mob);
   const near = dim
     .getEntities({ type, location: { x: d.x + 0.5, y: d.y + 0.5, z: d.z + 0.5 }, maxDistance: C.mergeRadius })
-    .find((e) => homeOf(e) === home);
+    .find((e) => homeOf(e) === home && !e.getDynamicProperty("stk:chain"));
   if (near) setCount(near, Math.min(C.maxMobStack, countOf(near) + amount));
   else makeSpawnerMob(dim, type, findSpot(dim, d), home, Math.min(C.maxMobStack, amount));
 }
 
-function holdSpawnerMobs() {
-  if (!C.freezeSpawnerMobs) return;
+/** Keeps a spawner mob on its spot, unless water is carrying it or it is falling. */
+function hold(e) {
+  freeze(e);
+  const l = e.location;
+  const a = e.getDynamicProperty("stk:anchor");
+  const settle = (loose) => {
+    e.setDynamicProperty("stk:anchor", l);
+    e.setDynamicProperty("stk:loose", loose || undefined);
+  };
+  if (!a || typeof a !== "object") return settle(false);
+  const back = () => e.teleport(a, { rotation: e.getRotation() });
+  const moved2 = (a.x - l.x) ** 2 + (a.z - l.z) ** 2;
+  if (moved2 > 36) return back(); // too far for water: an enderman teleported
+  if (e.isInWater) return settle(true);
+  if (e.getDynamicProperty("stk:loose")) return settle(!e.isOnGround);
+  if (l.y < a.y - 0.5 && !FLYING.has(e.typeId)) return settle(true); // the floor is gone
+  if (moved2 > 0.25 || Math.abs(a.y - l.y) > 0.5) back();
+}
+
+function updateSpawnerMobs() {
   for (const id of new Set(world.getAllPlayers().map((p) => p.dimension.id))) {
+    const groups = new Map();
     for (const e of world.getDimension(id).getEntities({ tags: [SPAWNER_TAG] })) {
       safely(() => {
-        const a = e.getDynamicProperty("stk:anchor");
-        if (a && typeof a === "object" && dist2(a, e.location) > 0.25) e.teleport(a, { rotation: e.getRotation() });
-        freeze(e);
+        if (e.getDynamicProperty("stk:chain")) return;
+        if (C.freezeSpawnerMobs) hold(e);
+        if (e.nameTag !== labelFor(e, countOf(e))) return; // a player named it
+        if (!groups.has(e.typeId)) groups.set(e.typeId, []);
+        groups.get(e.typeId).push(e);
       });
     }
+    // Stacks that water carries to the same place become one.
+    for (const list of groups.values()) safely(() => mergeGroup(list, 1, 2, true));
   }
 }
 
@@ -115,20 +146,21 @@ function canMerge(e) {
   return !e.getComponent("minecraft:rideable")?.getRiders().length;
 }
 
-function mergeGroup(list, keep) {
+/** keep = how many stacks to leave. overflow = merge into a full stack anyway and lose the extra. */
+function mergeGroup(list, keep, radius = C.mergeRadius, overflow = false) {
   // Biggest first, so stacks grow instead of swapping mobs around.
   const mobs = list.map((e) => ({ e, n: countOf(e), at: e.location })).sort((a, b) => b.n - a.n);
   let left = mobs.length;
-  const r2 = C.mergeRadius ** 2;
+  const r2 = radius ** 2;
   for (let i = 0; i < mobs.length; i++) {
     const big = mobs[i];
     if (!big.n) continue;
     let total = big.n;
     for (let j = mobs.length - 1; j > i && left > keep; j--) {
       const small = mobs[j];
-      if (!small.n || total + small.n > C.maxMobStack || dist2(big.at, small.at) > r2) continue;
+      if (!small.n || (!overflow && total + small.n > C.maxMobStack) || dist2(big.at, small.at) > r2) continue;
       small.e.remove();
-      total += small.n;
+      total = Math.min(C.maxMobStack, total + small.n);
       small.n = 0;
       left--;
     }
@@ -189,23 +221,28 @@ function onDeath({ deadEntity: e, damageSource }) {
 
   if (typeof home === "string") {
     const anchor = e.getDynamicProperty("stk:anchor");
-    makeSpawnerMob(dim, type, anchor && typeof anchor === "object" ? anchor : loc, home, count - 1);
+    const moving = chain || e.getDynamicProperty("stk:loose") || !anchor || typeof anchor !== "object";
+    const next = makeSpawnerMob(dim, type, moving ? loc : anchor, home, count - 1);
+    if (moving) next.setDynamicProperty("stk:loose", true);
+    if (chain) killNext(next);
     return;
   }
   const look = readLook(e);
   const next = spawnAdult(dim, type, loc);
   applyLook(next, look);
   setCount(next, count - 1);
-  if (chain) {
-    // The whole stack fell, so the rest die too and each one drops its loot.
-    next.setDynamicProperty("stk:chain", true);
-    system.runTimeout(() => safely(() => next.kill()), 1);
-  }
+  if (chain) killNext(next);
+}
+
+/** The whole stack fell, so the rest die too and each one drops its loot. */
+function killNext(e) {
+  e.setDynamicProperty("stk:chain", true);
+  system.runTimeout(() => safely(() => e.kill()), 1);
 }
 
 export function registerMobs() {
   world.afterEvents.worldLoad.subscribe(() => {
-    system.runInterval(holdSpawnerMobs, 10);
+    system.runInterval(updateSpawnerMobs, 10);
     if (C.stackWildMobs) system.runInterval(mergeWildMobs, 40);
   });
 
